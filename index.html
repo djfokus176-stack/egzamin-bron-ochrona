@@ -331,13 +331,13 @@ function moveTo(i){
 function makeLesson(mode="all",exact=null,reset=false){
  const previous=saved.studySession;
  if(!reset&&!exact&&mode==="all"&&previous&&previous.mode==="all"&&resumeStudy()){
-  view="learn";syncNav();renderLearn();return;
+  view="learn";saved.lastView="learn";syncNav();saveStudy();renderLearn();return;
  }
  let qs=mode==="wrong"?mistakesInOrder(false):mode==="allWrong"?mistakesInOrder(true):Q.filter(q=>filter==="Wszystkie"||q.cat===filter).sort((a,b)=>a.n-b.n);
  if(exact){const pos=qs.findIndex(q=>q.n===exact);if(pos<0){qs=Q.slice().sort((a,b)=>a.n-b.n)}}
  const idx=exact?Math.max(0,qs.findIndex(q=>q.n===exact)):0;
  lesson={mode,questions:qs,i:idx,selected:null,checked:false,answers:{}};
- view="learn";syncNav();saveStudy();renderLearn();
+ view="learn";saved.lastView="learn";syncNav();saveStudy();renderLearn();
 }
 function syncNav(){document.querySelectorAll("[data-nav]").forEach(x=>x.classList.toggle("active",x.dataset.nav===view))}
 initLesson=function(mode="all",exact=null){makeLesson(mode,exact,mode!=="all"||!!exact)};
@@ -356,7 +356,7 @@ renderLearn=function(){
 pickLesson=function(i){
  if(!lesson||lesson.checked)return;
  oldPick(i);
- if(lesson){lesson.answers=lesson.answers||{};lesson.answers[lesson.questions[lesson.i].n]={checked:true,selected:i};saveStudy();renderLearn()}
+ if(lesson){lesson.checked=true;lesson.selected=i;lesson.answers=lesson.answers||{};lesson.answers[lesson.questions[lesson.i].n]={checked:true,selected:i};saveStudy();renderLearn()}
 };
 switchView=function(v){
  if(view==="learn")saveStudy();
