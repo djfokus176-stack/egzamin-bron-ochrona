@@ -302,7 +302,7 @@ const oldSwitch=switchView;
 const oldPick=pickLesson;
 const oldRenderMistakes=renderMistakes;
 const oldRenderSettings=renderSettings;
-const validModes=new Set(["all","wrong","allWrong"]);
+const validModes=new Set(["all","wrong","allWrong","range","favorites","spaced","examErrors"]);
 const mistakesInOrder=(all)=>Q.filter(q=>saved.mistakes?.[q.n]&&(all||!saved.mistakes[q.n].mastered)).sort((a,b)=>a.n-b.n);
 function saveStudy(){
  if(!lesson||!validModes.has(lesson.mode))return;
@@ -328,12 +328,12 @@ function moveTo(i){
  saveStudy();lesson.i=Math.max(0,Math.min(lesson.questions.length-1,i));applyAnswer();saveStudy();renderLearn();
  window.scrollTo({top:0,behavior:"instant"});
 }
-function makeLesson(mode="all",exact=null,reset=false){
+function makeLesson(mode="all",exact=null,reset=false,customIds=null){
  const previous=saved.studySession;
  if(!reset&&!exact&&mode==="all"&&previous&&previous.mode==="all"&&resumeStudy()){
   view="learn";saved.lastView="learn";syncNav();saveStudy();renderLearn();return;
  }
- let qs=mode==="wrong"?mistakesInOrder(false):mode==="allWrong"?mistakesInOrder(true):Q.filter(q=>filter==="Wszystkie"||q.cat===filter).sort((a,b)=>a.n-b.n);
+ let qs=customIds?customIds.map(n=>Q.find(q=>q.n===n)).filter(Boolean):mode==="wrong"?mistakesInOrder(false):mode==="allWrong"?mistakesInOrder(true):Q.filter(q=>filter==="Wszystkie"||q.cat===filter).sort((a,b)=>a.n-b.n);
  if(exact){const pos=qs.findIndex(q=>q.n===exact);if(pos<0){qs=Q.slice().sort((a,b)=>a.n-b.n)}}
  const idx=exact?Math.max(0,qs.findIndex(q=>q.n===exact)):0;
  lesson={mode,questions:qs,i:idx,selected:null,checked:false,answers:{}};
@@ -341,6 +341,7 @@ function makeLesson(mode="all",exact=null,reset=false){
 }
 function syncNav(){document.querySelectorAll("[data-nav]").forEach(x=>x.classList.toggle("active",x.dataset.nav===view))}
 initLesson=function(mode="all",exact=null){makeLesson(mode,exact,mode!=="all"||!!exact)};
+window.startCustomStudy=function(mode,ids){makeLesson(mode,null,true,ids)};
 renderLearn=function(){
  if(!lesson){if(!resumeStudy())makeLesson("all",null,true);if(!lesson)return}
  const xs=lesson.questions;
@@ -415,6 +416,141 @@ if(remembered==="learn"||remembered==="mistakes"||remembered==="bank"||remembere
  if(remembered==="learn")resumeStudy();
  switchView(remembered);
 }else{home()}
+})();
+</script>
+
+<!-- STUDY_PLUS_V1 -->
+<style>
+.studyplus-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:12px 0}
+.studyplus-tile{background:#1b2d47;border:1px solid #405672;border-radius:12px;padding:13px}
+.studyplus-tile b{font-size:1.45rem;display:block}
+.studyplus-favorite{background:#243a56;border:1px solid #617490;border-radius:10px;padding:10px 13px;color:white}
+.studyplus-favorite.on{border-color:#f1cb85;color:#ffe1a2}
+.studyplus-grid{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:10px 0}
+.studyplus-grid label{display:flex;flex-direction:column;gap:3px}
+.studyplus-grid input{width:125px;background:#0d1b2d;border:1px solid #465d78;color:#fff;border-radius:9px;padding:10px}
+.studyplus-oral .choice{display:none}
+.studyplus-nolearn .choice{display:flex}
+.studyplus-meter{height:9px;background:#32455c;border-radius:12px;overflow:hidden}.studyplus-meter>span{display:block;height:100%;background:#64d7ae}
+</style>
+<script>
+(function(){
+"use strict";
+function ensure(){if(!saved.favorites||typeof saved.favorites!=="object")saved.favorites={};if(!saved.reviews||typeof saved.reviews!=="object")saved.reviews={};if(!Array.isArray(saved.examDetails))saved.examDetails=[];if(typeof saved.oralMode!=="boolean")saved.oralMode=false}
+ensure();
+const priorHome=home,priorLearn=renderLearn,priorPick=pickLesson,priorFinish=finishExam,priorSettings=renderSettings,priorBank=renderBank;
+let oralOpen=false;
+const opt=(n)=>Q.find(q=>q.n===n);
+const ids=()=>Q.map(q=>q.n);
+const favIds=()=>ids().filter(n=>saved.favorites[n]);
+function dueIds(){const now=Date.now();return ids().filter(n=>saved.reviews[n]&&saved.reviews[n].next<=now)}
+function record(n,ok){
+ ensure();
+ const old=saved.reviews[n]||{level:0,total:0,correct:0};
+ const level=ok?Math.min(3,old.level+1):0;
+ const days=ok?[0,1,3,7][level]:0;
+ saved.reviews[n]={level,total:old.total+1,correct:old.correct+(ok?1:0),next:Date.now()+days*86400000,last:Date.now()};
+ persist();
+}
+function favButton(n){return '<button class="studyplus-favorite '+(saved.favorites[n]?"on":"")+'" data-favorite="'+n+'" aria-pressed="'+(!!saved.favorites[n])+'">'+(saved.favorites[n]?"★ Zapisane w ulubionych":"☆ Dodaj do trudnych / ulubionych")+'</button>'}
+function start(mode,arr){
+ if(!arr.length){alert("Brak pytań w wybranym zestawie.");return}
+ oralOpen=false;window.startCustomStudy(mode,arr);
+}
+function rangeHome(){
+ return panel('<h2>Własne zestawy nauki</h2><p class="muted">Wybierz zakres numerów. Nie stracisz zapisanych wyników.</p><div class="studyplus-grid"><label>Od pytania<input id="rangeFrom" type="number" min="1" max="200" value="1"></label><label>Do pytania<input id="rangeTo" type="number" min="1" max="200" value="20"></label>'+btn("Rozpocznij zakres","customRange")+'</div><div class="actions">'+btn("Ulubione ★ ("+favIds().length+")","startFavorites","ghost")+btn("Powtórki na dziś ("+dueIds().length+")","startSpaced","ghost")+'</div><label style="display:flex;align-items:center;gap:10px"><input id="oralToggle" type="checkbox" '+(saved.oralMode?"checked":"")+'> Tryb samodzielnego przypominania — ukryj odpowiedzi ABC przed odsłonięciem</label>')
+}
+function statsHtml(){
+ const rs=Object.values(saved.reviews),answered=rs.reduce((a,x)=>a+x.total,0),correct=rs.reduce((a,x)=>a+x.correct,0);
+ const seen=Object.keys(saved.seen||{}).length;
+ const cats=[...new Set(Q.map(x=>x.cat))].map(cat=>{
+  const qs=Q.filter(x=>x.cat===cat),attempts=qs.reduce((a,q)=>a+(saved.reviews[q.n]?.total||0),0),hits=qs.reduce((a,q)=>a+(saved.reviews[q.n]?.correct||0),0);
+  return '<div class="review"><b>'+h(cat)+'</b><p class="muted">'+(attempts?Math.round(hits/attempts*100)+"% poprawnych z "+attempts+" odpowiedzi":"Brak odpowiedzi")+'</p><div class="studyplus-meter"><span style="width:'+(attempts?Math.round(hits/attempts*100):0)+'%"></span></div></div>';
+ }).join("");
+ return panel('<h2>Statystyki nauki</h2><div class="studyplus-tiles"><div class="studyplus-tile"><b>'+seen+' / 200</b>Poznane pytania</div><div class="studyplus-tile"><b>'+(answered?Math.round(correct/answered*100)+"%":"—")+'</b>Skuteczność od aktualizacji</div><div class="studyplus-tile"><b>'+dueIds().length+'</b>Powtórki na dziś</div><div class="studyplus-tile"><b>'+favIds().length+'</b>Ulubione</div></div><p class="muted">Statystyki skuteczności liczone z odpowiedzi zapisanych po dodaniu tego modułu. Wcześniejsza historia i błędy są zachowane.</p><h3>Wyniki według kategorii</h3>'+cats)
+}
+home=function(){
+ priorHome();
+ scr.insertAdjacentHTML("beforeend",rangeHome()+statsHtml());
+};
+renderLearn=function(){
+ priorLearn();
+ if(view!=="learn"||!lesson?.questions?.length||!lesson.questions[lesson.i])return;
+ const q=lesson.questions[lesson.i],sect=scr.querySelector(".panel");
+ if(!sect)return;
+ const wrap=document.createElement("div");
+ wrap.className="actions";
+ wrap.innerHTML=favButton(q.n);
+ const jump=sect.querySelector(".study-jump");
+ if(jump)jump.insertAdjacentElement("afterend",wrap);
+ if(saved.oralMode&&!lesson.checked&&!oralOpen){
+  sect.classList.add("studyplus-oral");
+  const lead=document.createElement("div");lead.className="note";
+  lead.innerHTML='<b>Tryb przypominania:</b> najpierw odpowiedz w myślach, następnie odsłoń ABC. '+btn("Odsłoń odpowiedzi ABC","oralShow","ghost");
+  const title=sect.querySelector(".qtitle");if(title)title.insertAdjacentElement("afterend",lead);
+ }else{sect.classList.add("studyplus-nolearn")}
+};
+pickLesson=function(i){
+ if(!lesson||lesson.checked)return;
+ const n=lesson.questions[lesson.i].n,ok=i===lesson.questions[lesson.i].correct;
+ priorPick(i);record(n,ok);
+};
+finishExam=function(){
+ const before=exam?.active?{mode:exam.mode,questions:exam.questions.map(x=>x.n),answers:[...exam.answers],correct:exam.questions.map(x=>x.correct)}:null;
+ priorFinish();
+ if(before&&exam&&!exam.active){
+  ensure();
+  const wrong=before.questions.filter((n,i)=>before.answers[i]!==before.correct[i]);
+  saved.examDetails.unshift({when:new Date().toISOString(),mode:before.mode,ids:before.questions,answers:before.answers,wrong});
+  saved.examDetails=saved.examDetails.slice(0,40);
+  before.questions.forEach((n,i)=>record(n,before.answers[i]===before.correct[i]));
+  persist();
+ }
+};
+renderSettings=function(){
+ priorSettings();
+ ensure();
+ const extra=panel('<h2>Historia egzaminów — szczegóły</h2><p class="muted">Powtórz dokładnie błędne pytania z wybranego egzaminu. Szczegóły są zapisywane od tej aktualizacji.</p>'+
+ (saved.examDetails.length?saved.examDetails.map((x,i)=>'<div class="review"><b>'+h(new Date(x.when).toLocaleString("pl-PL"))+'</b> · '+(x.mode==="quick"?"Szybki test":"Egzamin")+' · błędy: '+x.wrong.length+'<div class="actions">'+(x.wrong.length?'<button class="btn ghost" data-exam-errors="'+i+'">Powtórz '+x.wrong.length+' błędów</button>':'<span class="muted">Bez błędów ✓</span>')+'</div></div>').join(""):'<p class="muted">Brak szczegółów egzaminów z tej wersji.</p>'));
+ scr.insertAdjacentHTML("beforeend",extra+statsHtml());
+};
+renderBank=function(){priorBank();};
+const oldView=switchView;
+switchView=function(v){oralOpen=false;oldView(v)};
+const root=document.querySelector("nav");
+if(root){
+ const button=document.createElement("button");button.textContent="Plan nauki ★";button.dataset.nav="studyplus";root.appendChild(button);
+ button.addEventListener("click",()=>switchView("studyplus"));
+}
+const formerRender=render;
+render=function(){if(view==="studyplus"){scr.innerHTML=rangeHome()+statsHtml();return}formerRender()};
+scr.addEventListener("click",function(e){
+ const fav=e.target.closest("[data-favorite]");
+ if(fav){e.stopImmediatePropagation();const n=Number(fav.dataset.favorite);if(saved.favorites[n])delete saved.favorites[n];else saved.favorites[n]=true;persist();renderLearn();return}
+ const rerun=e.target.closest("[data-exam-errors]");
+ if(rerun){e.stopImmediatePropagation();start("examErrors",saved.examDetails[Number(rerun.dataset.examErrors)]?.wrong||[]);return}
+ const action=e.target.closest("[data-action]");
+ if(!action)return;
+ const a=action.dataset.action;
+ if(!["customRange","startFavorites","startSpaced","oralShow"].includes(a))return;
+ e.stopImmediatePropagation();
+ if(a==="oralShow"){oralOpen=true;renderLearn();return}
+ if(a==="startFavorites"){start("favorites",favIds());return}
+ if(a==="startSpaced"){start("spaced",dueIds());return}
+ const f=Number(scr.querySelector("#rangeFrom")?.value),t=Number(scr.querySelector("#rangeTo")?.value);
+ if(!Number.isInteger(f)||!Number.isInteger(t)||f<1||t>200||f>t){alert("Podaj poprawny zakres od 1 do 200.");return}
+ start("range",ids().filter(n=>n>=f&&n<=t));
+},true);
+scr.addEventListener("change",function(e){
+ if(e.target.id!=="oralToggle")return;
+ saved.oralMode=!!e.target.checked;oralOpen=false;persist();
+},true);
+document.addEventListener("click",function(e){
+ if(e.target.closest('[data-action="studyNext"],[data-action="studyPrev"],[data-action="next"],[data-action="prev"]'))oralOpen=false;
+},true);
+const last=localStorage.getItem("studyplus_boot")||"";
+if(!last)localStorage.setItem("studyplus_boot","1");
+if(view==="home")home();
 })();
 </script>
 <script src="./report.js" defer></script></body></html>
