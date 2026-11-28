@@ -285,4 +285,136 @@ scr.addEventListener("click",function(ev){
 home();
 })();
 </script>
+
+<!-- NAVIGATION_RESUME_V2 -->
+<style>
+.study-nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:15px 0}
+.study-nav .btn{flex:1 1 155px}
+.study-jump{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
+.study-jump label{font-weight:700}
+.study-jump select{max-width:100%;width:min(100%,300px)}
+.study-nav .btn:disabled{opacity:.45}
+</style>
+<script>
+(function(){
+"use strict";
+const oldSwitch=switchView;
+const oldPick=pickLesson;
+const oldRenderMistakes=renderMistakes;
+const oldRenderSettings=renderSettings;
+const validModes=new Set(["all","wrong","allWrong"]);
+const mistakesInOrder=(all)=>Q.filter(q=>saved.mistakes?.[q.n]&&(all||!saved.mistakes[q.n].mastered)).sort((a,b)=>a.n-b.n);
+function saveStudy(){
+ if(!lesson||!validModes.has(lesson.mode))return;
+ if(!lesson.answers||typeof lesson.answers!=="object")lesson.answers={};
+ if(lesson.questions[lesson.i])lesson.answers[lesson.questions[lesson.i].n]={checked:!!lesson.checked,selected:lesson.selected};
+ saved.studySession={mode:lesson.mode,ids:lesson.questions.map(q=>q.n),i:lesson.i,answers:lesson.answers};
+ persist();
+}
+function resumeStudy(){
+ const z=saved.studySession;
+ if(!z||!validModes.has(z.mode)||!Array.isArray(z.ids))return false;
+ const seen=new Set(),qs=z.ids.map(n=>Q.find(q=>q.n===n)).filter(q=>q&&!seen.has(q.n)&&seen.add(q.n));
+ if(!qs.length)return false;
+ lesson={mode:z.mode,questions:qs,i:Math.max(0,Math.min(qs.length-1,Number(z.i)||0)),answers:z.answers&&typeof z.answers==="object"?z.answers:{},selected:null,checked:false};
+ applyAnswer();return true;
+}
+function applyAnswer(){
+ const q=lesson?.questions[lesson.i],a=q&&lesson.answers?.[q.n];
+ lesson.checked=!!a?.checked;lesson.selected=a&&Number.isInteger(a.selected)?a.selected:null;
+}
+function moveTo(i){
+ if(!lesson||!lesson.questions.length)return;
+ saveStudy();lesson.i=Math.max(0,Math.min(lesson.questions.length-1,i));applyAnswer();saveStudy();renderLearn();
+ window.scrollTo({top:0,behavior:"instant"});
+}
+function makeLesson(mode="all",exact=null,reset=false){
+ const previous=saved.studySession;
+ if(!reset&&!exact&&mode==="all"&&previous&&previous.mode==="all"&&resumeStudy()){
+  view="learn";syncNav();renderLearn();return;
+ }
+ let qs=mode==="wrong"?mistakesInOrder(false):mode==="allWrong"?mistakesInOrder(true):Q.filter(q=>filter==="Wszystkie"||q.cat===filter).sort((a,b)=>a.n-b.n);
+ if(exact){const pos=qs.findIndex(q=>q.n===exact);if(pos<0){qs=Q.slice().sort((a,b)=>a.n-b.n)}}
+ const idx=exact?Math.max(0,qs.findIndex(q=>q.n===exact)):0;
+ lesson={mode,questions:qs,i:idx,selected:null,checked:false,answers:{}};
+ view="learn";syncNav();saveStudy();renderLearn();
+}
+function syncNav(){document.querySelectorAll("[data-nav]").forEach(x=>x.classList.toggle("active",x.dataset.nav===view))}
+initLesson=function(mode="all",exact=null){makeLesson(mode,exact,mode!=="all"||!!exact)};
+renderLearn=function(){
+ if(!lesson){if(!resumeStudy())makeLesson("all",null,true);if(!lesson)return}
+ const xs=lesson.questions;
+ if(!xs.length){scr.innerHTML=panel('<h2>Brak pytań do powtórki</h2>'+btn("Przejdź do 200 pytań","all"));return}
+ lesson.i=Math.min(Math.max(0,lesson.i),xs.length-1);applyAnswer();
+ const q=xs[lesson.i],is=lesson.checked,sel=lesson.selected;
+ const jump='<div class="study-jump"><label for="studyQuestion">Przejdź do pytania:</label><select id="studyQuestion" aria-label="Wybierz numer pytania">'+xs.map((x,j)=>'<option value="'+j+'" '+(j===lesson.i?'selected':'')+'>'+(lesson.mode==="all"?"Pytanie nr ":"Błąd "+(j+1)+" z "+xs.length+" — pytanie nr ")+x.n+'</option>').join("")+'</select></div>';
+ const explain=is?'<div class="feedback '+(sel!==q.correct?'wrong':'')+'"><b>'+(sel===null?"Prawidłowa odpowiedź":sel===q.correct?"Dobrze!":"Niepoprawna odpowiedź.")+'</b><p>Poprawna: <b>'+ABC[q.correct]+'. '+h(q.opts[q.correct])+'</b></p><span class="muted">Podstawa: '+h(q.reference)+' · Klucz nieoficjalny.</span></div>':'<p class="muted">Odpowiedz lub użyj strzałek. Możesz wrócić później do tego miejsca.</p>';
+ const back='<button class="btn ghost" data-action="studyPrev" '+(lesson.i===0?'disabled':'')+'>← Poprzednie</button>';
+ const forward='<button class="btn" data-action="studyNext" '+(lesson.i===xs.length-1?'disabled':'')+'>Następne →</button>';
+ scr.innerHTML=panel('<div class="topline"><h2>'+(lesson.mode==="all"?"Nauka ABC":"Nauka na błędach")+'</h2><span class="pill">'+(lesson.i+1)+' / '+xs.length+'</span></div><div class="bar"><div class="fill" style="width:'+((lesson.i+1)/xs.length*100)+'%"></div></div>'+jump+qMarkup(q,is,is?sel:null)+explain+'<div class="study-nav">'+back+forward+'</div><div class="actions">'+(!is?btn("Pokaż prawidłową odpowiedź","studyReveal","ghost"):"")+btn("Zacznij od pierwszego pytania","studyReset","ghost")+'</div><p class="muted">Pozycja i udzielone odpowiedzi zapisują się automatycznie na tym urządzeniu.</p>');
+};
+pickLesson=function(i){
+ if(!lesson||lesson.checked)return;
+ oldPick(i);
+ if(lesson){lesson.answers=lesson.answers||{};lesson.answers[lesson.questions[lesson.i].n]={checked:true,selected:i};saveStudy();renderLearn()}
+};
+switchView=function(v){
+ if(view==="learn")saveStudy();
+ saved.lastView=v;persist();
+ oldSwitch(v);
+};
+renderMistakes=function(){
+ oldRenderMistakes();
+ const p=scr.querySelector(".panel");
+ if(p){
+  const help=document.createElement("p");help.className="muted";
+  help.textContent="Kliknij dowolny błąd, by rozpocząć powtórkę od niego. Strzałki przeprowadzą Cię przez kolejne błędne pytania według numerów, np. 26 → 40.";
+  p.insertBefore(help,p.querySelector("h3")||null);
+ }
+};
+renderSettings=function(){oldRenderSettings();};
+scr.addEventListener("click",function(e){
+ const open=e.target.closest("[data-open]");
+ if(open){
+  e.stopImmediatePropagation();
+  const n=Number(open.dataset.open);
+  if(view==="mistakes"){const mode=saved.mistakes?.[n]?.mastered?"allWrong":"wrong";makeLesson(mode,n,true)}
+  else makeLesson("all",n,true);
+  return;
+ }
+ const act=e.target.closest("[data-action]");if(!act)return;
+ const key=act.dataset.action;
+ if(!["studyPrev","studyNext","studyReveal","studyReset","next","prev","reveal","again"].includes(key)||view!=="learn")return;
+ e.stopImmediatePropagation();
+ if(key==="studyPrev"||key==="prev"){moveTo(lesson.i-1);return}
+ if(key==="studyNext"||key==="next"){moveTo(lesson.i+1);return}
+ if(key==="studyReset"||key==="again"){
+  if(confirm("Wrócić do pierwszego pytania tego zestawu? Zapisane błędy i wyniki pozostaną.")){
+   lesson.i=0;lesson.checked=false;lesson.selected=null;lesson.answers={};saveStudy();renderLearn();
+  }return;
+ }
+ if((key==="studyReveal"||key==="reveal")&&!lesson.checked){
+  const n=lesson.questions[lesson.i].n;
+  lesson.checked=true;lesson.selected=null;lesson.answers[n]={checked:true,selected:null};
+  saved.seen[n]=true;
+  if(typeof recordShownForReview==="function")recordShownForReview(n);
+  saveStudy();renderLearn();
+ }
+},true);
+scr.addEventListener("change",function(e){
+ if(e.target.id!=="studyQuestion")return;
+ moveTo(Number(e.target.value));
+},true);
+document.addEventListener("keydown",function(e){
+ if(view!=="learn"||e.altKey||e.ctrlKey||e.metaKey||["INPUT","TEXTAREA","SELECT"].includes(document.activeElement?.tagName))return;
+ if(e.key==="ArrowLeft"){e.preventDefault();moveTo(lesson.i-1)}
+ if(e.key==="ArrowRight"){e.preventDefault();moveTo(lesson.i+1)}
+});
+const remembered=saved.lastView;
+if(remembered==="learn"||remembered==="mistakes"||remembered==="bank"||remembered==="settings"){
+ if(remembered==="learn")resumeStudy();
+ switchView(remembered);
+}else{home()}
+})();
+</script>
 <script src="./report.js" defer></script></body></html>
