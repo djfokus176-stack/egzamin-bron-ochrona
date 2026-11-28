@@ -1,4 +1,4 @@
-const CACHE="egzamin-ochrona-offline-1-3-1-billing-stage";
+const CACHE="egzamin-ochrona-offline-1-4-2-study-navigation";
 const RESOURCES=["./","./index.html","./report.js","./manifest.webmanifest","./icons/icon.svg","./privacy.html","./audit.html","./account.html","./account.js","./billing-config.js"];
 self.addEventListener("install",event=>{
  event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(RESOURCES)).then(()=>self.skipWaiting()));
