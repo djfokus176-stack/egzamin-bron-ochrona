@@ -348,11 +348,11 @@ renderLearn=function(){
  if(!xs.length){scr.innerHTML=panel('<h2>Brak pytań do powtórki</h2>'+btn("Przejdź do 200 pytań","all"));return}
  lesson.i=Math.min(Math.max(0,lesson.i),xs.length-1);applyAnswer();
  const q=xs[lesson.i],is=lesson.checked,sel=lesson.selected;
- const jump='<div class="study-jump"><label for="studyQuestion">Przejdź do pytania:</label><select id="studyQuestion" aria-label="Wybierz numer pytania">'+xs.map((x,j)=>'<option value="'+j+'" '+(j===lesson.i?'selected':'')+'>'+(lesson.mode==="all"?"Pytanie nr ":"Błąd "+(j+1)+" z "+xs.length+" — pytanie nr ")+x.n+'</option>').join("")+'</select></div>';
+ const jump='<div class="study-jump"><label for="studyQuestion">Przejdź do pytania:</label><select id="studyQuestion" aria-label="Wybierz numer pytania">'+xs.map((x,j)=>'<option value="'+j+'" '+(j===lesson.i?'selected':'')+'>'+(["all","range","favorites","spaced"].includes(lesson.mode)?"Pytanie nr ":"Błąd "+(j+1)+" z "+xs.length+" — pytanie nr ")+x.n+'</option>').join("")+'</select></div>';
  const explain=is?'<div class="feedback '+(sel!==q.correct?'wrong':'')+'"><b>'+(sel===null?"Prawidłowa odpowiedź":sel===q.correct?"Dobrze!":"Niepoprawna odpowiedź.")+'</b><p>Poprawna: <b>'+ABC[q.correct]+'. '+h(q.opts[q.correct])+'</b></p><span class="muted">Podstawa: '+h(q.reference)+' · Klucz nieoficjalny.</span></div>':'<p class="muted">Odpowiedz lub użyj strzałek. Możesz wrócić później do tego miejsca.</p>';
  const back='<button class="btn ghost" data-action="studyPrev" '+(lesson.i===0?'disabled':'')+'>← Poprzednie</button>';
  const forward='<button class="btn" data-action="studyNext" '+(lesson.i===xs.length-1?'disabled':'')+'>Następne →</button>';
- scr.innerHTML=panel('<div class="topline"><h2>'+(lesson.mode==="all"?"Nauka ABC":"Nauka na błędach")+'</h2><span class="pill">'+(lesson.i+1)+' / '+xs.length+'</span></div><div class="bar"><div class="fill" style="width:'+((lesson.i+1)/xs.length*100)+'%"></div></div>'+jump+qMarkup(q,is,is?sel:null)+explain+'<div class="study-nav">'+back+forward+'</div><div class="actions">'+(!is?btn("Pokaż prawidłową odpowiedź","studyReveal","ghost"):"")+btn("Zacznij od pierwszego pytania","studyReset","ghost")+'</div><p class="muted">Pozycja i udzielone odpowiedzi zapisują się automatycznie na tym urządzeniu.</p>');
+ scr.innerHTML=panel('<div class="topline"><h2>'+(lesson.mode==="all"?"Nauka ABC":lesson.mode==="range"?"Wybrany zakres":lesson.mode==="favorites"?"Ulubione pytania":lesson.mode==="spaced"?"Powtórki na dziś":"Nauka na błędach")+'</h2><span class="pill">'+(lesson.i+1)+' / '+xs.length+'</span></div><div class="bar"><div class="fill" style="width:'+((lesson.i+1)/xs.length*100)+'%"></div></div>'+jump+qMarkup(q,is,is?sel:null)+explain+'<div class="study-nav">'+back+forward+'</div><div class="actions">'+(!is?btn("Pokaż prawidłową odpowiedź","studyReveal","ghost"):"")+btn("Zacznij od pierwszego pytania","studyReset","ghost")+'</div><p class="muted">Pozycja i udzielone odpowiedzi zapisują się automatycznie na tym urządzeniu.</p>');
 };
 pickLesson=function(i){
  if(!lesson||lesson.checked)return;
@@ -460,6 +460,7 @@ function start(mode,arr){
 function rangeHome(){
  return panel('<h2>Własne zestawy nauki</h2><p class="muted">Wybierz zakres numerów. Nie stracisz zapisanych wyników.</p><div class="studyplus-grid"><label>Od pytania<input id="rangeFrom" type="number" min="1" max="200" value="1"></label><label>Do pytania<input id="rangeTo" type="number" min="1" max="200" value="20"></label>'+btn("Rozpocznij zakres","customRange")+'</div><div class="actions">'+btn("Ulubione ★ ("+favIds().length+")","startFavorites","ghost")+btn("Powtórki na dziś ("+dueIds().length+")","startSpaced","ghost")+'</div><label style="display:flex;align-items:center;gap:10px"><input id="oralToggle" type="checkbox" '+(saved.oralMode?"checked":"")+'> Tryb samodzielnego przypominania — ukryj odpowiedzi ABC przed odsłonięciem</label>')
 }
+function safetyHtml(){return panel('<h2>Bezpieczeństwo i praktyka — przypomnienie</h2><p class="muted">Podstawowe zasady bezpieczeństwa. Ten materiał nie zastępuje zajęć z instruktorem ani oficjalnej procedury egzaminacyjnej.</p><ul><li>Każdą broń traktuj jak załadowaną.</li><li>Nigdy nie kieruj lufy w stronę ludzi ani w miejsce niebezpieczne.</li><li>Trzymaj palec poza językiem spustowym, dopóki nie jesteś gotów do bezpiecznego strzału na strzelnicy.</li><li>Przed działaniem sprawdź cel oraz to, co znajduje się za nim.</li><li>Stosuj polecenia prowadzącego strzelanie, ochronniki słuchu i oczu oraz obowiązujący regulamin.</li><li>Praktyczną obsługę i sprawdzenie stanu broni ćwicz wyłącznie pod nadzorem uprawnionego instruktora.</li></ul>')}
 function statsHtml(){
  const rs=Object.values(saved.reviews),answered=rs.reduce((a,x)=>a+x.total,0),correct=rs.reduce((a,x)=>a+x.correct,0);
  const seen=Object.keys(saved.seen||{}).length;
@@ -471,7 +472,7 @@ function statsHtml(){
 }
 home=function(){
  priorHome();
- scr.insertAdjacentHTML("beforeend",rangeHome()+statsHtml());
+ scr.insertAdjacentHTML("beforeend",rangeHome()+statsHtml()+safetyHtml());
 };
 renderLearn=function(){
  priorLearn();
@@ -523,7 +524,7 @@ if(root){
  button.addEventListener("click",()=>switchView("studyplus"));
 }
 const formerRender=render;
-render=function(){if(view==="studyplus"){scr.innerHTML=rangeHome()+statsHtml();return}formerRender()};
+render=function(){if(view==="studyplus"){scr.innerHTML=rangeHome()+statsHtml()+safetyHtml();return}formerRender()};
 scr.addEventListener("click",function(e){
  const fav=e.target.closest("[data-favorite]");
  if(fav){e.stopImmediatePropagation();const n=Number(fav.dataset.favorite);if(saved.favorites[n])delete saved.favorites[n];else saved.favorites[n]=true;persist();renderLearn();return}
@@ -548,6 +549,7 @@ scr.addEventListener("change",function(e){
 document.addEventListener("click",function(e){
  if(e.target.closest('[data-action="studyNext"],[data-action="studyPrev"],[data-action="next"],[data-action="prev"]'))oralOpen=false;
 },true);
+document.addEventListener("keydown",function(e){if(view==="learn"&&(e.key==="ArrowLeft"||e.key==="ArrowRight"))oralOpen=false},true);
 const last=localStorage.getItem("studyplus_boot")||"";
 if(!last)localStorage.setItem("studyplus_boot","1");
 if(view==="home")home();
