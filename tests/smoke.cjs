@@ -3,10 +3,12 @@ const vm=require("node:vm");
 const assert=require("node:assert/strict");
 const html=fs.readFileSync("index.html","utf8");
 const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(x=>x[1]);
-assert.equal(scripts.length,2,"Aplikacja i rozbudowana baza błędów muszą być dostępne w HTML");
+const application = scripts.find(script => /^const RAW=/m.test(script));
+const mistakeTracking = scripts.find(script => /window\.recordShownForReview\s*=/.test(script));
+assert(application && mistakeTracking, "Brak skryptu aplikacji lub śledzenia błędów");
 for(let i=0;i<scripts.length;i++)new vm.Script(scripts[i],{filename:"script-"+i+".js"});
-const source=scripts[0].match(/^const RAW=(.+);$/m);
-const key=scripts[0].match(/^const KEY=(.+);$/m);
+const source=application.match(/^const RAW=(.+);$/m);
+const key=application.match(/^const KEY=(.+);$/m);
 assert(source&&key,"Brak bazy lub klucza");
 const raw=JSON.parse(source[1]),answers=JSON.parse(key[1]);
 assert.equal(answers.length,200);
@@ -45,8 +47,8 @@ const ctx=vm.createContext({
  setTimeout:(fn)=>fn(),confirm:()=>true,alert:()=>{},Date,Math,JSON,Number,Object,Array,Error
 });
 ctx.window=ctx;ctx.scrollTo=()=>{};
-vm.runInContext(scripts[0],ctx,{timeout:1000});
-vm.runInContext(scripts[1],ctx,{timeout:1000});
+vm.runInContext(application, ctx, {timeout: 1000});
+vm.runInContext(mistakeTracking, ctx, {timeout: 1000});
 const read=(s)=>vm.runInContext(s,ctx,{timeout:1000});
 assert.equal(read('Q.length'),200);
 assert.equal(read('saved.mistakes[7].wrong'),2,"Stare błędy powinny się przenieść");
@@ -71,4 +73,4 @@ read('exam.answers=exam.questions.map(q=>q.correct);exam.answers[0]=(exam.questi
 assert.equal(read('exam.active'),false);
 assert.equal(read('saved.history.length'),1);
 assert.ok(JSON.parse(savedStr).mistakes,"Baza błędów musi być zapisywana w localStorage");
-console.log("OK: 200 pytań, składnia obu skryptów, migracja historii, trwała baza błędów, opanowanie po 3 poprawnych, powtórki, szybki test.");
+console.log("OK: 200 pytań, składnia skryptów, migracja historii, trwała baza błędów, opanowanie po 3 poprawnych, powtórki, szybki test.");
